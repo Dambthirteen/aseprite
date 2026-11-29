@@ -1,0 +1,57 @@
+# Baut Aseprite (Windows x64, Release, GUI + Lua) und stellt die .exe als Download bereit.
+# Ablage im eigenen Fork unter: .github/workflows/windows-build.yml
+# Start: Reiter "Actions" -> "windows-build" -> "Run workflow"
+name: windows-build
+on: [workflow_dispatch]
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        submodules: 'recursive'
+
+    - name: Install Skia
+      shell: bash
+      run: |
+        this_dir=$(cygpath "${{ github.workspace }}")
+        skia_url=$(source $this_dir/laf/misc/skia-url.sh | xargs)
+        skia_file=$(basename $skia_url)
+        curl --ssl-revoke-best-effort -L -o "$skia_file" "$skia_url"
+        unzip -q "$skia_file" -d skia
+
+    - uses: aseprite/get-ninja@main
+
+    - uses: TheMrMilchmann/setup-msvc-dev@v4
+      with:
+        arch: x64
+
+    - name: Configure
+      shell: bash
+      run: |
+        cmake -S . -B build -G Ninja \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DENABLE_TESTS=OFF \
+          -DENABLE_SCRIPTING=ON \
+          -DENABLE_CCACHE=OFF \
+          -DLAF_BACKEND=skia \
+          -DSKIA_DIR=$(realpath skia) \
+          -DSKIA_LIBRARY_DIR=$(realpath skia/out/Release-x64) \
+          -DSKIA_LIBRARY=$(realpath skia/out/Release-x64/skia.lib)
+
+    - name: Compile
+      shell: bash
+      run: cd build && ninja aseprite
+
+    - name: Package
+      shell: bash
+      run: |
+        mkdir -p dist/aseprite
+        cp build/bin/aseprite.exe dist/aseprite/
+        cp -r build/bin/data dist/aseprite/
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: aseprite-windows-x64
+        path: dist/aseprite
